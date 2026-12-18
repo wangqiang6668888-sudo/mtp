@@ -234,6 +234,7 @@ config_mtp() {
         default_port=443
         echo -e "请输入一个客户端连接端口 [1-65535]"
         read -p "(默认端口: ${default_port}):" input_port
+        input_port=$(echo "$input_port" | tr -d '[:space:]')
         [ -z "${input_port}" ] && input_port=${default_port}
         if is_valid_port "$input_port"; then
             echo
@@ -251,6 +252,7 @@ config_mtp() {
         default_manage=8888
         echo -e "请输入一个管理端口 [1-65535]"
         read -p "(默认端口: ${default_manage}):" input_manage_port
+        input_manage_port=$(echo "$input_manage_port" | tr -d '[:space:]')
         [ -z "${input_manage_port}" ] && input_manage_port=${default_manage}
         if is_valid_port "$input_manage_port" && [ "$input_manage_port" != "$input_port" ]; then
             echo
@@ -307,6 +309,7 @@ config_mtp() {
         echo -e "PORT: ${input_port}"
         echo -e "SECRET(可以随便填): ${secret}"
         read -p "(留空则跳过):" input_tag
+        input_tag=$(echo "$input_tag" | tr -d '[:space:]')
         [ -z "${input_tag}" ] && input_tag=${default_tag}
         if [ -z "$input_tag" ] || [[ "$input_tag" =~ ^[A-Za-z0-9]{32}$ ]]; then
             echo
