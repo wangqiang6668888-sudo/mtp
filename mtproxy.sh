@@ -487,6 +487,60 @@ fix_mtp() {
     echo -e "< 如遇到端口冲突，请自行关闭相关程序"
 }
 
+SERVICE_NAME="mtproxy"
+SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}.service"
+
+enable_autostart() {
+    if [ $(id -u) != 0 ]; then
+        echo -e "> ※ (该功能仅限 root 用户执行)"
+        exit 1
+    fi
+
+    if command -v systemctl >/dev/null 2>&1; then
+        cat >"$SERVICE_FILE" <<EOF
+[Unit]
+Description=MTProxy Service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=$WORKDIR
+ExecStart=/bin/bash $WORKDIR/mtproxy.sh start
+ExecStop=/bin/bash $WORKDIR/mtproxy.sh stop
+
+[Install]
+WantedBy=multi-user.target
+EOF
+        systemctl daemon-reload
+        systemctl enable ${SERVICE_NAME}.service
+        systemctl restart ${SERVICE_NAME}.service
+        echo -e "开机自启已开启 (目录: $WORKDIR)"
+        echo -e "服务管理: systemctl status|stop|restart ${SERVICE_NAME}"
+    else
+        (crontab -l 2>/dev/null | grep -v "$WORKDIR/mtproxy.sh start"; echo "@reboot /bin/bash $WORKDIR/mtproxy.sh start") | crontab -
+        echo -e "已通过 cron @reboot 设置开机自启 (目录: $WORKDIR)"
+    fi
+}
+
+disable_autostart() {
+    if [ $(id -u) != 0 ]; then
+        echo -e "> ※ (该功能仅限 root 用户执行)"
+        exit 1
+    fi
+
+    if command -v systemctl >/dev/null 2>&1 && [ -f "$SERVICE_FILE" ]; then
+        systemctl stop ${SERVICE_NAME}.service
+        systemctl disable ${SERVICE_NAME}.service
+        rm -f "$SERVICE_FILE"
+        systemctl daemon-reload
+        echo -e "systemd 开机自启已关闭"
+    fi
+    crontab -l 2>/dev/null | grep -v "$WORKDIR/mtproxy.sh start" | crontab -
+    echo -e "cron 开机自启已清除"
+}
+
 param=$1
 if [[ "start" == $param ]]; then
     echo "即将：启动脚本"
@@ -504,6 +558,10 @@ elif [[ "fix" == $param ]]; then
     fix_mtp
 elif [[ "build" == $param ]]; then
     build_mtproto
+elif [[ "autostart" == $param ]] || [[ "enable" == $param ]]; then
+    enable_autostart
+elif [[ "noautostart" == $param ]] || [[ "disable" == $param ]]; then
+    disable_autostart
 else
     if [ ! -f "$WORKDIR/mtp_config" ] && [ ! -f "$WORKDIR/mtproto-proxy" ]; then
         echo "MTProxyTLS一键安装运行绿色脚本"
@@ -511,6 +569,8 @@ else
         install
         config_mtp
         run_mtp
+        print_line
+        enable_autostart
     else
         [ ! -f "$WORKDIR/mtp_config" ] && config_mtp
         echo "MTProxyTLS一键安装运行绿色脚本"
@@ -526,5 +586,7 @@ else
         echo -e "\t停止服务 bash $0 stop"
         echo -e "\t重启服务 bash $0 restart"
         echo -e "\t修复常见问题 bash $0 fix"
+        echo -e "\t开启开机自启 bash $0 autostart"
+        echo -e "\t关闭开机自启 bash $0 noautostart"
     fi
 fi
