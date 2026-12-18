@@ -626,6 +626,9 @@ else
         config_mtp
         print_line
         enable_autostart
+        print_line
+        sleep 2
+        info_mtp
     else
         [ ! -f "$WORKDIR/mtp_config" ] && config_mtp
         echo "MTProxyTLS一键安装运行绿色脚本"
