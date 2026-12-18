@@ -191,7 +191,7 @@ install() {
         apt-get -y update
         apt install -y git curl build-essential libssl-dev zlib1g-dev iproute2 wget
         if [ $xxd_status == 0 ]; then
-            apt install -y vim-common
+            apt install -y xxd || apt install -y vim-common
         fi
     fi
 
@@ -293,7 +293,11 @@ config_mtp() {
 
     # config info
     public_ip=$(get_ip_public)
-    secret=$(head -c 16 /dev/urandom | xxd -ps)
+    secret=$(openssl rand -hex 16 2>/dev/null)
+    if [[ -z "$secret" ]]; then
+        secret=$(head -c 16 /dev/urandom | xxd -ps)
+    fi
+    validate_secret_format "$secret"
 
     # proxy tag
     while true; do
