@@ -405,6 +405,30 @@ run_mtp() {
     fi
 }
 
+run_mtp_foreground() {
+    cd $WORKDIR
+    source ./mtp_config
+    validate_secret_format "$secret"
+    mtg_provider=$(get_mtg_provider)
+    if [[ "$mtg_provider" == "mtg" ]];then
+        client_secret="${secret}"
+        if [ -n "$domain" ]; then
+            domain_hex=$(xxd -pu <<<$domain | sed 's/0a//g')
+            client_secret="ee${secret}${domain_hex}"
+        fi
+        exec ./mtg run $client_secret $proxy_tag -b 0.0.0.0:$port --multiplex-per-connection 500
+    else
+        curl -s https://core.telegram.org/getProxyConfig -o proxy-multi.conf
+        nat_info=$(get_nat_ip_param)
+        workerman=$(get_cpu_core)
+        tag_arg=""
+        [[ -n "$proxy_tag" ]] && tag_arg="-P $proxy_tag"
+        domain_arg=""
+        [[ -n "$domain" ]] && domain_arg="--domain $domain"
+        exec ./mtproto-proxy -u nobody -p $web_port -H $port -S $secret --aes-pwd proxy-secret proxy-multi.conf -M $workerman $tag_arg $domain_arg $nat_info
+    fi
+}
+
 debug_mtp() {
     cd $WORKDIR
     source ./mtp_config
@@ -504,11 +528,12 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-Type=oneshot
-RemainAfterExit=yes
+Type=simple
 WorkingDirectory=$WORKDIR
-ExecStart=/bin/bash $WORKDIR/mtproxy.sh start
-ExecStop=/bin/bash $WORKDIR/mtproxy.sh stop
+ExecStart=/bin/bash $WORKDIR/mtproxy.sh run-fg
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65535
 
 [Install]
 WantedBy=multi-user.target
@@ -562,6 +587,8 @@ elif [[ "autostart" == $param ]] || [[ "enable" == $param ]]; then
     enable_autostart
 elif [[ "noautostart" == $param ]] || [[ "disable" == $param ]]; then
     disable_autostart
+elif [[ "run-fg" == $param ]] || [[ "foreground" == $param ]]; then
+    run_mtp_foreground
 else
     if [ ! -f "$WORKDIR/mtp_config" ] && [ ! -f "$WORKDIR/mtproto-proxy" ]; then
         echo "MTProxyTLS一键安装运行绿色脚本"
@@ -576,6 +603,7 @@ else
         echo "MTProxyTLS一键安装运行绿色脚本"
         print_line
         info_mtp
+        [ $(id -u) == 0 ] && enable_autostart
         print_line
         echo -e "脚本源码：https://github.com/ellermister/mtproxy"
         echo -e "配置文件: $WORKDIR/mtp_config"
