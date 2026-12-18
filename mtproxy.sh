@@ -333,7 +333,15 @@ EOF
     echo -e "配置已经生成完毕!"
 }
 
+is_systemd_managed() {
+    command -v systemctl >/dev/null 2>&1 && [ -f "$SERVICE_FILE" ]
+}
+
 status_mtp() {
+    if is_systemd_managed; then
+        systemctl is-active --quiet ${SERVICE_NAME}.service && return 1
+        return 0
+    fi
     if [ -f $pid_file ]; then
         pid_exists $(cat $pid_file)
         if [[ $? == 1 ]]; then
@@ -366,6 +374,12 @@ info_mtp() {
 
 run_mtp() {
     cd $WORKDIR
+    if is_systemd_managed; then
+        systemctl start ${SERVICE_NAME}.service
+        sleep 2
+        info_mtp
+        return
+    fi
     status_mtp
     if [ $? == 1 ]; then
         echo -e "提醒：\033[33mMTProxy已经运行，请勿重复运行!\033[0m"
@@ -457,11 +471,18 @@ debug_mtp() {
 }
 
 stop_mtp() {
-    local pid=$(cat $pid_file)
-    kill -9 $pid
-    pid_exists $pid
-    if [[ $pid == 1 ]]; then
-        echo "停止任务失败"
+    if is_systemd_managed; then
+        systemctl stop ${SERVICE_NAME}.service
+        echo -e "已停止 systemd 服务 ${SERVICE_NAME}"
+        return
+    fi
+    if [ -f $pid_file ]; then
+        local pid=$(cat $pid_file)
+        pid_exists $pid
+        if [[ $? == 1 ]]; then
+            kill -9 $pid
+        fi
+        rm -f $pid_file
     fi
 }
 
@@ -521,6 +542,13 @@ enable_autostart() {
     fi
 
     if command -v systemctl >/dev/null 2>&1; then
+        # 清理旧的手动后台进程，避免端口冲突
+        if [ -f $pid_file ]; then
+            local opid=$(cat $pid_file)
+            pid_exists $opid
+            [[ $? == 1 ]] && kill -9 $opid 2>/dev/null
+            rm -f $pid_file
+        fi
         cat >"$SERVICE_FILE" <<EOF
 [Unit]
 Description=MTProxy Service
@@ -546,6 +574,7 @@ EOF
     else
         (crontab -l 2>/dev/null | grep -v "$WORKDIR/mtproxy.sh start"; echo "@reboot /bin/bash $WORKDIR/mtproxy.sh start") | crontab -
         echo -e "已通过 cron @reboot 设置开机自启 (目录: $WORKDIR)"
+        run_mtp
     fi
 }
 
@@ -595,7 +624,6 @@ else
         print_line
         install
         config_mtp
-        run_mtp
         print_line
         enable_autostart
     else
