@@ -210,6 +210,10 @@ validate_secret_format() {
     fi
 }
 
+is_valid_port() {
+    [[ "$1" =~ ^[1-9][0-9]{0,4}$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ]
+}
+
 check_port_listening() {
     local p="$1"
     ss -lnt 2>/dev/null | grep -q ":$p " && return 0
@@ -231,16 +235,13 @@ config_mtp() {
         echo -e "请输入一个客户端连接端口 [1-65535]"
         read -p "(默认端口: ${default_port}):" input_port
         [ -z "${input_port}" ] && input_port=${default_port}
-        expr ${input_port} + 1 &>/dev/null
-        if [ $? -eq 0 ]; then
-            if [ ${input_port} -ge 1 ] && [ ${input_port} -le 65535 ] && [ ${input_port:0:1} != 0 ]; then
-                echo
-                echo "---------------------------"
-                echo "port = ${input_port}"
-                echo "---------------------------"
-                echo
-                break
-            fi
+        if is_valid_port "$input_port"; then
+            echo
+            echo "---------------------------"
+            echo "port = ${input_port}"
+            echo "---------------------------"
+            echo
+            break
         fi
         echo -e "[\033[33m错误\033[0m] 请重新输入一个客户端连接端口 [1-65535]"
     done
@@ -251,26 +252,22 @@ config_mtp() {
         echo -e "请输入一个管理端口 [1-65535]"
         read -p "(默认端口: ${default_manage}):" input_manage_port
         [ -z "${input_manage_port}" ] && input_manage_port=${default_manage}
-        expr ${input_manage_port} + 1 &>/dev/null
-        if [ $? -eq 0 ] && [ $input_manage_port -ne $input_port ]; then
-            if [ ${input_manage_port} -ge 1 ] && [ ${input_manage_port} -le 65535 ] && [ ${input_manage_port:0:1} != 0 ]; then
-                echo
-                echo "---------------------------"
-                echo "manage port = ${input_manage_port}"
-                echo "---------------------------"
-                echo
-                break
-            fi
+        if is_valid_port "$input_manage_port" && [ "$input_manage_port" != "$input_port" ]; then
+            echo
+            echo "---------------------------"
+            echo "manage port = ${input_manage_port}"
+            echo "---------------------------"
+            echo
+            break
         fi
         echo -e "[\033[33m错误\033[0m] 请重新输入一个管理端口 [1-65535]"
     done
 
     # domain (留空可禁用FakeTLS)
     while true; do
-        default_domain=""
         echo -e "请输入一个需要伪装的域名（留空禁用FakeTLS）："
         read -p "(默认留空):" input_domain
-        input_domain=${input_domain}
+        input_domain=$(echo "$input_domain" | tr -d '[:space:]')
         if [ -z "${input_domain}" ]; then
             echo
             echo "---------------------------"
@@ -279,8 +276,10 @@ config_mtp() {
             echo
             break
         fi
-        http_code=$(curl -I -m 10 -o /dev/null -s -w %{http_code} $input_domain)
-        if [ $http_code -eq "200" ] || [ $http_code -eq "302" ] || [ $http_code -eq "301" ]; then
+        [[ "$input_domain" == http://* ]] && input_domain="${input_domain#http://}"
+        [[ "$input_domain" == https://* ]] && input_domain="${input_domain#https://}"
+        http_code=$(curl -I -m 10 -o /dev/null -s -w '%{http_code}' "https://$input_domain" 2>/dev/null)
+        if [[ "$http_code" =~ ^(200|301|302)$ ]]; then
             echo
             echo "---------------------------"
             echo "伪装域名 = ${input_domain}"
